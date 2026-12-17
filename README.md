@@ -1,20 +1,36 @@
-# Custom Rate Limiter
+# gRPC Rate Limiter
 
-A small MVC-style Node.js project demonstrating a custom rate-limiting engine protecting authentication endpoints.
+A Node.js gRPC service that checks client requests against configurable rate-limit policies. The existing Express authentication demo and EJS dashboard remain available over HTTP.
 
-## Features
+## Architecture
 
-- Custom Fixed Window, Sliding Window and Token Bucket algorithms.
-- Login, registration and OTP-request endpoints.
-- External OTP provider configuration through environment variables.
-- MySQL request logs and an EJS/Tailwind dashboard.
-- No third-party rate-limiting package.
+```text
+gRPC Client
+    |
+    | HTTP/2 + Protocol Buffers
+    v
+RateLimitService.CheckRateLimit
+    |
+    v
+Rate Limit Engine
+  |-- Fixed Window
+  |-- Sliding Window
+  |-- Token Bucket
+    |
+    +----> MySQL rate_limit_logs
+    |
+    +----> gRPC response (allowed / blocked / remaining / reset)
+    
+Express HTTP Dashboard :3000 ----> MySQL logs
+gRPC server             :50051
+```
 
 ## Requirements
 
-- Node.js 20+ (for built-in `fetch`)
+- Node.js 20+
 - MySQL 8+
 - npm
+- Optional for testing: grpcurl
 
 ## Setup
 
@@ -30,62 +46,79 @@ A small MVC-style Node.js project demonstrating a custom rate-limiting engine pr
    mysql -u root -p < database.sql
    ```
 
-3. Copy `.env.example` to `.env` and enter your MySQL credentials:
+3. Configure environment variables:
 
    ```bash
    cp .env.example .env
    ```
 
-4. Build Tailwind CSS:
+   Set your MySQL credentials in `.env`. The default ports are HTTP `3000` and gRPC `50051`.
 
-   ```bash
-   npm run css:build
-   ```
-
-5. Start the server:
+4. Start both servers:
 
    ```bash
    npm run dev
    ```
 
-6. Open `http://localhost:3000/rate-limits`.
+   Tailwind CSS is built automatically before the development server starts.
 
-In a second terminal, run `npm run css` while developing UI changes.
+5. Open the dashboard at http://localhost:3000/rate-limits.
 
-## API endpoints
+## gRPC API
 
-- `POST /api/auth/register` — JSON: `{ "name": "Demo", "email": "demo@example.com", "password": "strongpassword" }`
-- `POST /api/auth/login` — JSON: `{ "email": "demo@example.com", "password": "strongpassword" }`
-- `POST /api/auth/otp/request` — JSON: `{ "phone": "+911234567890" }`
+Proto definition: `proto/rate_limit.proto`
 
-Example:
+Service: `ratelimiter.RateLimitService`
+
+RPC: `CheckRateLimit(RateLimitRequest) returns (RateLimitResponse)`
+
+Request fields:
+
+| Field | Description |
+| --- | --- |
+| `client_key` | Stable identifier for the client |
+| `route` | API/resource being protected |
+| `algorithm` | `fixed-window`, `sliding-window`, or `token-bucket` |
+| `limit` | Positive request limit or bucket capacity |
+| `window_ms` | Window duration for fixed/sliding window |
+| `refill_per_second` | Required refill rate for token bucket |
+
+Example using grpcurl:
 
 ```bash
-curl -i -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"demo@example.com","password":"wrong"}'
+grpcurl -plaintext \
+  -import-path ./proto \
+  -proto rate_limit.proto \
+  -d '{"clientKey":"demo-client","route":"/v1/orders","algorithm":"fixed-window","limit":5,"windowMs":60000}' \
+  localhost:50051 ratelimiter.RateLimitService/CheckRateLimit
 ```
 
-Repeat a request beyond its configured limit to see HTTP `429 Too Many Requests`.
+Repeat the same request more than five times inside the window. The response changes to `allowed: false` and includes `retryAfterSeconds`.
 
-## OTP provider
-
-Set `OTP_API_URL`, `OTP_API_KEY`, `OTP_API_KEY_HEADER`, and `OTP_API_KEY_PREFIX` in `.env`.
-
-The included service sends a generic POST body:
+Token Bucket example request body:
 
 ```json
-{ "phone": "+911234567890", "purpose": "login" }
+{
+  "clientKey": "demo-client",
+  "route": "/v1/orders",
+  "algorithm": "token-bucket",
+  "limit": 10,
+  "refillPerSecond": 2
+}
 ```
 
-OTP providers have different request formats. Update the payload and response handling in `services/otpService.js` to match the documentation for the provider you choose. The project does not generate or verify OTPs itself.
+## Existing HTTP demo
+
+- `POST /api/auth/register`
+- `POST /api/auth/login`
+- `POST /api/auth/otp/request`
+- `GET /rate-limits`
+
+The HTTP authentication demo still uses the same rate-limit engine and records activity in MySQL.
 
 ## Important limitations
 
-- Rate-limit counters are in-memory and reset when the Node.js process restarts. They are suitable for learning and a single-process demo, not production or multi-instance deployments.
-- For production, use shared atomic storage (for example Redis), trusted client identity, proxy-aware IP configuration, account-based login limits, and monitoring.
-- The dashboard is a local demo and does not include admin authentication yet.
-- The three algorithms are implemented in the reusable service. The current endpoint policies use Fixed Window by default; change the `algorithm` value in `middleware/rateLimiter.js` to test another algorithm.
-- The OTP endpoint only requests delivery from an external provider; provider-specific OTP verification is not implemented.
-- Add HTTPS, CSRF protection for browser forms, request validation, and stronger abuse controls before production use.
-# grpc-project
+- Rate-limit counters are currently stored in process memory. They reset when the Node.js process restarts and are not shared across multiple server instances. Use Redis or another shared atomic store before horizontal scaling.
+- The gRPC listener currently uses insecure credentials for local development. Do not expose it publicly without TLS, authentication, authorization, and network access controls.
+- The three algorithms are available to gRPC clients. The HTTP demo policies currently use Fixed Window by default.
+- OTP delivery still depends on an external provider configured through `.env`.
