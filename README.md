@@ -88,4 +88,15 @@ OTP providers have different request formats. Update the payload and response ha
 - The three algorithms are implemented in the reusable service. The current endpoint policies use Fixed Window by default; change the `algorithm` value in `middleware/rateLimiter.js` to test another algorithm.
 - The OTP endpoint only requests delivery from an external provider; provider-specific OTP verification is not implemented.
 - Add HTTPS, CSRF protection for browser forms, request validation, and stronger abuse controls before production use.
-# grpc-project
+
+## Rate-limit behavior
+
+- Each policy is keyed by client IP and policy name.
+- Fixed Window, Sliding Window, and Token Bucket are implemented in `services/rateLimitService.js`.
+- The middleware currently applies Fixed Window policies to login, registration, and OTP-request routes.
+- Counters are stored in process memory for this learning project. They reset on restart and are not shared by multiple Node.js processes.
+- Configure Express proxy trust only when deployed behind a known, trusted reverse proxy. Do not trust arbitrary forwarded headers.
+
+## Authentication and OTP scope
+
+The login route validates credentials and returns a JSON result; it does not create a login session or JWT. The OTP route forwards a request to the configured external provider. The generic payload must be adjusted to match that provider's documented API.
