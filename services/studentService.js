@@ -12,7 +12,7 @@ const validateStudent = ({ name, email, course }) => {
     return 'Name, email and course are required.';
   }
 
-  const emailPattern = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;
+  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailPattern.test(email.trim())) return 'A valid email address is required.';
 
   return null;
