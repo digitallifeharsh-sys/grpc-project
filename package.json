@@ -1,5 +1,5 @@
 {
-  "name": "custom-rate-limiter",
+  "name": "grpc-rate-limiter",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -11,6 +11,8 @@
     "css:build": "mkdir -p ./public/css && tailwindcss -i ./src/input.css -o ./public/css/output.css --minify"
   },
   "dependencies": {
+    "@grpc/grpc-js": "^1.13.4",
+    "@grpc/proto-loader": "^0.8.0",
     "@tailwindcss/cli": "^4.1.0",
     "dotenv": "^16.4.7",
     "ejs": "^3.1.10",
