@@ -8,43 +8,54 @@ const policies = {
   passwordReset: { algorithm: 'fixed-window', limit: 3, windowMs: 60_000 }
 };
 
-export const rateLimiter = (policyName) => async (req, res, next) => {
+export const rateLimiter = (policyName) => {
   const policy = policies[policyName];
 
   if (!policy) {
-    return res.status(500).json({ success: false, message: 'Rate limit policy not found' });
+    throw new Error(`Unknown rate-limit policy: ${policyName}`);
   }
 
-  // For this demo, use the direct client IP. Behind a trusted reverse proxy,
-  // configure Express trust proxy correctly before relying on req.ip.
-  const clientKey = `${req.ip}:${policyName}`;
-  const result = checkRateLimit({ key: clientKey, policy });
-  const allowed = result.allowed;
+  return async (req, res, next) => {
+    // Enable trust proxy only when the application is behind a known proxy.
+    const clientKey = `${req.ip}:${policyName}`;
 
-  res.setHeader('RateLimit-Limit', policy.limit);
-  res.setHeader('RateLimit-Remaining', result.remaining);
-  res.setHeader('RateLimit-Reset', Math.ceil(result.resetAt / 1000));
+    let result;
 
-  try {
-    await createRateLimitLog({
-      clientKey,
-      route: req.originalUrl,
-      algorithm: policy.algorithm,
-      allowed,
-      requestCount: result.count,
-      limitCount: policy.limit
-    });
-  } catch (error) {
-    console.error('Rate limit log failed:', error.message);
-  }
+    try {
+      result = checkRateLimit({ key: clientKey, policy });
+    } catch (error) {
+      return next(error);
+    }
 
-  if (!allowed) {
-    return res.status(429).json({
-      success: false,
-      message: 'Too many requests. Please try again later.',
-      retryAt: new Date(result.resetAt).toISOString()
-    });
-  }
+    res.setHeader('RateLimit-Limit', policy.limit);
+    res.setHeader('RateLimit-Remaining', result.remaining);
+    res.setHeader('RateLimit-Reset', Math.ceil(result.resetAt / 1000));
 
-  next();
+    try {
+      await createRateLimitLog({
+        clientKey,
+        route: req.originalUrl,
+        algorithm: policy.algorithm,
+        allowed: result.allowed,
+        requestCount: result.count,
+        limitCount: policy.limit
+      });
+    } catch (error) {
+      // Logging failure should not silently change the rate-limit decision.
+      console.error('Rate-limit log failed:', error.message);
+    }
+
+    if (!result.allowed) {
+      const retryAfter = Math.max(1, Math.ceil((result.resetAt - Date.now()) / 1000));
+      res.setHeader('Retry-After', retryAfter);
+
+      return res.status(429).json({
+        success: false,
+        message: 'Too many requests. Please try again later.',
+        retryAfter
+      });
+    }
+
+    next();
+  };
 };
