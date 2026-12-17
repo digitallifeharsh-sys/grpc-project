@@ -15,6 +15,12 @@ export const rateLimitInterceptor = (methodDescriptor, call) => {
             ? clientIdValue.trim()
             : "";
 
+          // Leave RPCs without a configured policy untouched.
+          if (!methodPath.startsWith("/student.StudentService/")) {
+            nextMetadata(metadata);
+            return;
+          }
+
           if (!clientId) {
             call.sendStatus({
               code: grpc.status.UNAUTHENTICATED,
