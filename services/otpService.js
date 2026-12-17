@@ -12,16 +12,28 @@ export const sendOtp = async ({ phone, purpose = 'login' }) => {
     ? `${config.keyPrefix} ${config.apiKey}`
     : config.apiKey;
 
-  // Generic provider payload. Change this mapping to match your OTP provider's documentation.
-  const response = await fetch(config.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({ phone, purpose })
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
 
-  if (!response.ok) {
-    throw new Error(`OTP provider returned HTTP ${response.status}`);
+  try {
+    const response = await fetch(config.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ phone, purpose }),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      throw new Error(`OTP provider returned HTTP ${response.status}`);
+    }
+
+    return { accepted: true };
+  } catch (error) {
+    if (error.name === 'AbortError') {
+      throw new Error('OTP provider request timed out.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  return { accepted: true };
 };
