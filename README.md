@@ -1,38 +1,40 @@
-# gRPC Rate Limiter
+# Student Management System — gRPC + Custom Rate Limiter
 
-A Node.js gRPC service that checks client requests against configurable rate-limit policies. The existing Express authentication demo and EJS dashboard remain available over HTTP.
+A Node.js Student Management System built with gRPC, Protocol Buffers and MySQL. A custom gRPC server interceptor protects each StudentService method with per-client rate limits.
 
 ## Architecture
 
 ```text
-gRPC Client
-    |
-    | HTTP/2 + Protocol Buffers
-    v
-RateLimitService.CheckRateLimit
-    |
-    v
-Rate Limit Engine
-  |-- Fixed Window
-  |-- Sliding Window
-  |-- Token Bucket
-    |
-    +----> MySQL rate_limit_logs
-    |
-    +----> gRPC response (allowed / blocked / remaining / reset)
-    
-Express HTTP Dashboard :3000 ----> MySQL logs
-gRPC server             :50051
+gRPC Client (x-client-id metadata)
+          |
+          v
+   gRPC Server (HTTP/2)
+          |
+          v
+ Rate Limit Interceptor
+   | client + method key
+   | Fixed / Sliding / Token Bucket
+   | allow OR RESOURCE_EXHAUSTED
+          |
+          v
+    StudentService
+   | CreateStudent
+   | GetStudent
+   | GetAllStudents
+   | UpdateStudent
+   | DeleteStudent
+          |
+          v
+      MySQL Database
+      | students
+      | rate_limit_logs
 ```
 
-## Requirements
+## Requirements and setup
 
 - Node.js 20+
 - MySQL 8+
-- npm
-- Optional for testing: grpcurl
-
-## Setup
+- grpcurl (for testing)
 
 1. Install dependencies:
 
@@ -46,104 +48,127 @@ gRPC server             :50051
    mysql -u root -p < database.sql
    ```
 
-3. Configure environment variables:
+3. Configure environment:
 
    ```bash
    cp .env.example .env
    ```
 
-   Set your MySQL credentials in `.env`. The default ports are HTTP `3000` and gRPC `50051`.
+   Update MySQL credentials in `.env`.
 
-4. Start both servers:
+4. Start the gRPC server:
 
    ```bash
    npm run dev
    ```
 
-   Tailwind CSS is built automatically before the development server starts.
+   The server listens on `0.0.0.0:50051` by default.
 
-5. Open the dashboard at http://localhost:3000/rate-limits.
+## StudentService RPCs
 
-## gRPC API
+Proto file: `proto/student.proto`
 
-Proto definition: `proto/rate_limit.proto`
-
-Service: `ratelimiter.RateLimitService`
-
-RPC: `CheckRateLimit(RateLimitRequest) returns (RateLimitResponse)`
-
-Request fields:
-
-| Field | Description |
+| RPC | Purpose |
 | --- | --- |
-| `client_key` | Stable identifier for the client |
-| `route` | API/resource being protected |
-| `algorithm` | `fixed-window`, `sliding-window`, or `token-bucket` |
-| `limit` | Positive request limit or bucket capacity |
-| `window_ms` | Window duration for fixed/sliding window |
-| `refill_per_second` | Required refill rate for token bucket |
+| CreateStudent | Add a student |
+| GetStudent | Fetch one student by ID |
+| GetAllStudents | Fetch all students |
+| UpdateStudent | Update student details |
+| DeleteStudent | Delete a student |
 
-Example using grpcurl:
+Student fields: `id`, `name`, `email`, `course`.
 
-```bash
-grpcurl -plaintext \
-  -import-path ./proto \
-  -proto rate_limit.proto \
-  -d '{"clientKey":"demo-client","route":"/v1/orders","algorithm":"fixed-window","limit":5,"windowMs":60000}' \
-  localhost:50051 ratelimiter.RateLimitService/CheckRateLimit
-```
+## Rate limiter
 
-Repeat the same request more than five times inside the window. The response changes to `allowed: false` and includes `retryAfterSeconds`.
+The interceptor is registered when the gRPC server is created. It runs before the StudentService handler.
 
-Token Bucket example request body:
-
-```json
-{
-  "clientKey": "demo-client",
-  "route": "/v1/orders",
-  "algorithm": "token-bucket",
-  "limit": 10,
-  "refillPerSecond": 2
-}
-```
-
-## Existing HTTP demo
-
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/auth/otp/request`
-- `GET /rate-limits`
-
-The HTTP authentication demo still uses the same rate-limit engine and records activity in MySQL.
-
-## Important limitations
-
-- Rate-limit counters are currently stored in process memory. They reset when the Node.js process restarts and are not shared across multiple server instances. Use Redis or another shared atomic store before horizontal scaling.
-- The gRPC listener currently uses insecure credentials for local development. Do not expose it publicly without TLS, authentication, authorization, and network access controls.
-- The three algorithms are available to gRPC clients. The HTTP demo policies currently use Fixed Window by default.
-- OTP delivery still depends on an external provider configured through `.env`.
-
-
-## Student gRPC rate-limit interceptor
-
-The gRPC server now registers a native `@grpc/grpc-js` server interceptor. It is designed to protect these StudentService method paths:
-
-- `/student.StudentService/CreateStudent`
-- `/student.StudentService/GetStudent`
-- `/student.StudentService/GetAllStudents`
-- `/student.StudentService/UpdateStudent`
-- `/student.StudentService/DeleteStudent`
-
-Policies are configured in `config/rateLimitConfig.js`. Each policy can select a different algorithm and limit for each client and method. The current examples configure `client-A` and `client-B`.
-
-For a configured StudentService method, the caller must send its client identifier as gRPC metadata:
+The client must send gRPC metadata:
 
 ```text
 x-client-id: client-A
 ```
 
-The interceptor builds a separate counter key from the client ID and full gRPC method path. When a limit is exceeded, it returns gRPC status `RESOURCE_EXHAUSTED` before the service handler runs. Request decisions are also written to `rate_limit_logs`.
+The counter key is composed from both client ID and the complete gRPC method path. Thus different clients and different RPC methods have independent counters.
 
-**Current repository status:** the interceptor and StudentService policies are in place, but this repository does not yet contain/register `student.proto` or StudentService CRUD handlers. The policies become active for those methods when that service is added. Existing `RateLimitService.CheckRateLimit` and the HTTP demo are left unaffected.
+### Example policies
 
-**Identity note:** `x-client-id` is currently a development identity header, not authentication. In production, populate/validate the client identity through an authenticated API key or verified credentials; do not trust arbitrary client-supplied IDs.
+| Client | Method | Algorithm | Limit |
+| --- | --- | --- | --- |
+| client-A | CreateStudent | Fixed Window | 10/min |
+| client-B | CreateStudent | Sliding Window | 5/min |
+| client-A | GetStudent | Sliding Window | 30/min |
+| client-B | GetStudent | Fixed Window | 20/min |
+| client-A | GetAllStudents | Token Bucket | 20 tokens, refill 1/sec |
+| client-B | GetAllStudents | Token Bucket | 10 tokens, refill 0.5/sec |
+| client-A | DeleteStudent | Fixed Window | 3/min |
+| client-B | DeleteStudent | Fixed Window | 2/min |
+
+Edit `config/rateLimitConfig.js` to change client/method policies. Unknown client IDs use that method's default policy, while still receiving an independent counter.
+
+When the limit is exceeded, the interceptor returns gRPC status `RESOURCE_EXHAUSTED`; the StudentService handler is not executed. Rate-limit decisions are logged to MySQL in `rate_limit_logs`.
+
+### Algorithms
+
+- **Fixed Window:** counts requests in a fixed time window.
+- **Sliding Window:** counts timestamps inside the rolling time window.
+- **Token Bucket:** consumes one token per request and refills tokens over time.
+
+## Test with grpcurl
+
+List service methods:
+
+```bash
+grpcurl -plaintext localhost:50051 list
+```
+
+Create a student:
+
+```bash
+grpcurl -plaintext \
+  -H 'x-client-id: client-A' \
+  -import-path ./proto -proto student.proto \
+  -d '{"name":"Aman Kumar","email":"aman@example.com","course":"BCA"}' \
+  localhost:50051 student.StudentService/CreateStudent
+```
+
+Get a student:
+
+```bash
+grpcurl -plaintext -H 'x-client-id: client-A' \
+  -import-path ./proto -proto student.proto \
+  -d '{"id":1}' localhost:50051 student.StudentService/GetStudent
+```
+
+Get all students:
+
+```bash
+grpcurl -plaintext -H 'x-client-id: client-A' \
+  -import-path ./proto -proto student.proto \
+  -d '{}' localhost:50051 student.StudentService/GetAllStudents
+```
+
+Update a student:
+
+```bash
+grpcurl -plaintext -H 'x-client-id: client-A' \
+  -import-path ./proto -proto student.proto \
+  -d '{"id":1,"name":"Aman Kumar","email":"aman@example.com","course":"MCA"}' \
+  localhost:50051 student.StudentService/UpdateStudent
+```
+
+Delete a student:
+
+```bash
+grpcurl -plaintext -H 'x-client-id: client-A' \
+  -import-path ./proto -proto student.proto \
+  -d '{"id":1}' localhost:50051 student.StudentService/DeleteStudent
+```
+
+To verify rate limiting, call `CreateStudent` repeatedly with the same client ID. Client B has a separate, lower policy. Different RPC methods also have independent counters.
+
+## Important notes
+
+- The rate-limit counters currently use in-process memory. They reset when the server restarts and are not shared across multiple server instances.
+- `x-client-id` is a learning/demo identity header, not secure authentication. For production, derive client identity from verified API keys or authenticated credentials; do not trust arbitrary client-supplied IDs.
+- The gRPC server currently uses insecure credentials for local development. Add TLS and authentication before exposing it publicly.
+- Rate-limit logs are written asynchronously so a logging database issue does not delay the request decision.
