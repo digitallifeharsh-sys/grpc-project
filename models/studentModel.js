@@ -16,10 +16,12 @@ export const createStudentTable = async () => {
 };
 
 const normalizeStudent = (student) => ({
-  ...student,
   id: Number(student.id),
-  created_at: student.created_at?.toISOString?.() || String(student.created_at || ''),
-  updated_at: student.updated_at?.toISOString?.() || String(student.updated_at || '')
+  name: student.name,
+  email: student.email,
+  course: student.course,
+  createdAt: student.created_at?.toISOString?.() || String(student.created_at || ''),
+  updatedAt: student.updated_at?.toISOString?.() || String(student.updated_at || '')
 });
 
 export const createStudent = async ({ name, email, course }) => {
