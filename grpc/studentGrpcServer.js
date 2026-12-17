@@ -28,7 +28,7 @@ export const startGrpcServer = (port = Number(process.env.GRPC_PORT || 50051)) =
 
   return new Promise((resolve, reject) => {
     server.bindAsync(
-      `${process.env.GRPC_HOST || '0.0.0.0'}:${port}`,
+      `${process.env.GRPC_HOST || '127.0.0.1'}:${port}`,
       grpc.ServerCredentials.createInsecure(),
       (error, boundPort) => {
         if (error) return reject(error);
