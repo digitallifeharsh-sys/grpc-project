@@ -1,7 +1,7 @@
-import grpc from "@grpc/grpc-js";
-import { getRateLimitPolicy } from "../config/rateLimitConfig.js";
-import { checkRateLimit } from "../services/rateLimitService.js";
-import { createRateLimitLog } from "../models/rateLimitModel.js";
+import grpc from '@grpc/grpc-js';
+import { getRateLimitPolicy } from '../config/rateLimitConfig.js';
+import { checkRateLimit } from '../services/rateLimitService.js';
+import { createRateLimitLog } from '../models/rateLimitModel.js';
 
 export const rateLimitInterceptor = (methodDescriptor, call) => {
   const methodPath = methodDescriptor.path;
@@ -10,35 +10,33 @@ export const rateLimitInterceptor = (methodDescriptor, call) => {
     start: (next) => {
       next({
         onReceiveMetadata: (metadata, nextMetadata) => {
-          const clientIdValue = metadata.get("x-client-id")[0];
-          const clientId = typeof clientIdValue === "string"
-            ? clientIdValue.trim()
-            : "";
-
-          // Leave RPCs without a configured policy untouched.
-          if (!methodPath.startsWith("/student.StudentService/")) {
+          if (!methodPath.startsWith('/student.StudentService/')) {
             nextMetadata(metadata);
             return;
           }
 
+          const clientValue = metadata.get('x-client-id')[0];
+          const clientId = typeof clientValue === 'string' ? clientValue.trim() : '';
+
           if (!clientId) {
             call.sendStatus({
               code: grpc.status.UNAUTHENTICATED,
-              details: "Missing x-client-id metadata."
+              details: 'Missing x-client-id metadata.'
             });
             return;
           }
 
           const policy = getRateLimitPolicy(clientId, methodPath);
-
           if (!policy) {
             nextMetadata(metadata);
             return;
           }
 
           try {
-            const key = `${clientId}:${methodPath}`;
-            const result = checkRateLimit({ key, policy });
+            const result = checkRateLimit({
+              key: `${clientId}:${methodPath}`,
+              policy
+            });
 
             createRateLimitLog({
               clientKey: clientId,
@@ -48,7 +46,7 @@ export const rateLimitInterceptor = (methodDescriptor, call) => {
               requestCount: result.count,
               limitCount: policy.limit
             }).catch((error) => {
-              console.error("Rate-limit log could not be saved:", error.message);
+              console.error('Rate-limit log could not be saved:', error.message);
             });
 
             if (!result.allowed) {
@@ -59,17 +57,17 @@ export const rateLimitInterceptor = (methodDescriptor, call) => {
 
               call.sendStatus({
                 code: grpc.status.RESOURCE_EXHAUSTED,
-                details: `Rate limit exceeded for ${methodPath}. Retry after ${retryAfterSeconds} second(s).`
+                details: `Rate limit exceeded. Retry after ${retryAfterSeconds} second(s).`
               });
               return;
             }
 
             nextMetadata(metadata);
           } catch (error) {
-            console.error("Rate-limit interceptor failed:", error);
+            console.error('Rate-limit interceptor failed:', error);
             call.sendStatus({
               code: grpc.status.INTERNAL,
-              details: "Rate-limit check failed."
+              details: 'Rate-limit check failed.'
             });
           }
         }
