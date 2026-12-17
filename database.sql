@@ -1,0 +1,23 @@
+CREATE DATABASE IF NOT EXISTS rate_limiter_db;
+USE rate_limiter_db;
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS rate_limit_logs (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  client_key VARCHAR(190) NOT NULL,
+  route VARCHAR(255) NOT NULL,
+  algorithm VARCHAR(40) NOT NULL,
+  allowed BOOLEAN NOT NULL,
+  request_count INT NOT NULL,
+  limit_count INT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_created_at (created_at),
+  INDEX idx_client_route (client_key, route)
+);
