@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testConnection } from './config/database.js';
+import { createRateLimitTable } from './models/rateLimitModel.js';
 import authRoutes from './routes/authRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 
@@ -34,6 +35,7 @@ const port = Number(process.env.PORT || 3000);
 
 try {
   await testConnection();
+  await createRateLimitTable();
   app.listen(port, () => {
     console.log(`Custom Rate Limiter running at http://localhost:${port}`);
   });
