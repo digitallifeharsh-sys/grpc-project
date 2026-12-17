@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { testConnection } from './config/database.js';
 import { createRateLimitTable } from './models/rateLimitModel.js';
+import { startGrpcServer } from './grpc/rateLimitGrpcServer.js';
 import authRoutes from './routes/authRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 
@@ -36,8 +37,9 @@ const port = Number(process.env.PORT || 3000);
 try {
   await testConnection();
   await createRateLimitTable();
+  await startGrpcServer();
   app.listen(port, () => {
-    console.log(`Custom Rate Limiter running at http://localhost:${port}`);
+    console.log(`HTTP Dashboard running at http://localhost:${port}`);
   });
 } catch (error) {
   console.error('Application startup failed:', error.message);
