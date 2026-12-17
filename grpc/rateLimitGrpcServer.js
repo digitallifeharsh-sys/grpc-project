@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRateLimit } from '../services/rateLimitService.js';
 import { createRateLimitLog } from '../models/rateLimitModel.js';
+import { rateLimitInterceptor } from '../interceptors/rateLimitInterceptor.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,7 +71,7 @@ const checkRateLimitRpc = async (call, callback) => {
 };
 
 export const startGrpcServer = (port = Number(process.env.GRPC_PORT || 50051)) => {
-  const server = new grpc.Server();
+  const server = new grpc.Server({ interceptors: [rateLimitInterceptor] });
   server.addService(proto.RateLimitService.service, {
     checkRateLimit: checkRateLimitRpc
   });
