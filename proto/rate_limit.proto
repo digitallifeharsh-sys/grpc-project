@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package ratelimiter;
+
+service RateLimitService {
+  rpc CheckRateLimit (RateLimitRequest) returns (RateLimitResponse);
+}
+
+message RateLimitRequest {
+  string client_key = 1;
+  string route = 2;
+  string algorithm = 3;
+  uint32 limit = 4;
+  uint32 window_ms = 5;
+  double refill_per_second = 6;
+}
+
+message RateLimitResponse {
+  bool allowed = 1;
+  uint32 request_count = 2;
+  uint32 remaining = 3;
+  int64 reset_at = 4;
+  uint32 retry_after_seconds = 5;
+  string message = 6;
+}
