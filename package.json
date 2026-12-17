@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
+    "predev": "npm run css:build",
     "dev": "nodemon index.js",
-    "css": "tailwindcss -i ./src/input.css -o ./public/css/output.css --watch",
-    "css:build": "tailwindcss -i ./src/input.css -o ./public/css/output.css --minify"
+    "css": "mkdir -p ./public/css && tailwindcss -i ./src/input.css -o ./public/css/output.css --watch",
+    "css:build": "mkdir -p ./public/css && tailwindcss -i ./src/input.css -o ./public/css/output.css --minify"
   },
   "dependencies": {
     "@tailwindcss/cli": "^4.1.0",
