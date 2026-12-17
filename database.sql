@@ -1,23 +1,27 @@
-CREATE DATABASE IF NOT EXISTS rate_limiter_db;
-USE rate_limiter_db;
+CREATE DATABASE IF NOT EXISTS student_management_db
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS users (
+USE student_management_db;
+
+CREATE TABLE IF NOT EXISTS students (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
   email VARCHAR(190) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+  course VARCHAR(120) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS rate_limit_logs (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
   client_key VARCHAR(190) NOT NULL,
-  route VARCHAR(255) NOT NULL,
-  algorithm VARCHAR(40) NOT NULL,
-  allowed BOOLEAN NOT NULL,
-  request_count INT NOT NULL,
-  limit_count INT NOT NULL,
+  route VARCHAR(500) NOT NULL,
+  algorithm VARCHAR(50) NOT NULL,
+  allowed TINYINT(1) NOT NULL DEFAULT 1,
+  request_count INT UNSIGNED NOT NULL DEFAULT 0,
+  limit_count INT UNSIGNED NOT NULL DEFAULT 0,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_created_at (created_at),
-  INDEX idx_client_route (client_key, route)
-);
+  INDEX idx_rate_limit_logs_created_at (created_at),
+  INDEX idx_rate_limit_logs_client_key (client_key),
+  INDEX idx_rate_limit_logs_route (route)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
