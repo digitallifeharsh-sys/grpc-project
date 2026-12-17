@@ -122,3 +122,28 @@ The HTTP authentication demo still uses the same rate-limit engine and records a
 - The gRPC listener currently uses insecure credentials for local development. Do not expose it publicly without TLS, authentication, authorization, and network access controls.
 - The three algorithms are available to gRPC clients. The HTTP demo policies currently use Fixed Window by default.
 - OTP delivery still depends on an external provider configured through `.env`.
+
+
+## Student gRPC rate-limit interceptor
+
+The gRPC server now registers a native `@grpc/grpc-js` server interceptor. It is designed to protect these StudentService method paths:
+
+- `/student.StudentService/CreateStudent`
+- `/student.StudentService/GetStudent`
+- `/student.StudentService/GetAllStudents`
+- `/student.StudentService/UpdateStudent`
+- `/student.StudentService/DeleteStudent`
+
+Policies are configured in `config/rateLimitConfig.js`. Each policy can select a different algorithm and limit for each client and method. The current examples configure `client-A` and `client-B`.
+
+For a configured StudentService method, the caller must send its client identifier as gRPC metadata:
+
+```text
+x-client-id: client-A
+```
+
+The interceptor builds a separate counter key from the client ID and full gRPC method path. When a limit is exceeded, it returns gRPC status `RESOURCE_EXHAUSTED` before the service handler runs. Request decisions are also written to `rate_limit_logs`.
+
+**Current repository status:** the interceptor and StudentService policies are in place, but this repository does not yet contain/register `student.proto` or StudentService CRUD handlers. The policies become active for those methods when that service is added. Existing `RateLimitService.CheckRateLimit` and the HTTP demo are left unaffected.
+
+**Identity note:** `x-client-id` is currently a development identity header, not authentication. In production, populate/validate the client identity through an authenticated API key or verified credentials; do not trust arbitrary client-supplied IDs.
