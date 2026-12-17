@@ -1,26 +1,16 @@
 {
-  "name": "grpc-rate-limiter",
+  "name": "student-management-grpc",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "predev": "npm run css:build",
-    "dev": "nodemon index.js",
-    "css": "mkdir -p ./public/css && tailwindcss -i ./src/input.css -o ./public/css/output.css --watch",
-    "css:build": "mkdir -p ./public/css && tailwindcss -i ./src/input.css -o ./public/css/output.css --minify"
+    "dev": "node --watch index.js"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.13.4",
     "@grpc/proto-loader": "^0.8.0",
-    "@tailwindcss/cli": "^4.1.0",
     "dotenv": "^16.4.7",
-    "ejs": "^3.1.10",
-    "express": "^4.21.2",
     "mysql2": "^3.14.0"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.9",
-    "tailwindcss": "^4.1.0"
   }
 }
