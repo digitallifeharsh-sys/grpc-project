@@ -1,6 +1,6 @@
-# Student Management System — gRPC + Custom Rate Limiter
+# Student Management gRPC + Custom Rate Limiter
 
-A Node.js Student Management System built with gRPC, Protocol Buffers and MySQL. A custom gRPC server interceptor protects each StudentService method with per-client rate limits.
+A Node.js gRPC Student Management API with three custom rate-limiting algorithms and MySQL Primary–Replica routing.
 
 ## Architecture
 
@@ -12,163 +12,107 @@ gRPC Client (x-client-id metadata)
           |
           v
  Rate Limit Interceptor
-   | client + method key
-   | Fixed / Sliding / Token Bucket
-   | allow OR RESOURCE_EXHAUSTED
+          |
+   Fixed / Sliding / Token Bucket
           |
           v
-    StudentService
-   | CreateStudent
-   | GetStudent
-   | GetAllStudents
-   | UpdateStudent
-   | DeleteStudent
-          |
-          v
-      MySQL Database
-      | students
-      | rate_limit_logs
+     StudentService
+       /       \
+   Writes     Reads
+     |          |
+     v          v
+ Primary      Replica
+ :3306         :3307
+     |
+ rate_limit_logs
 ```
 
-## Requirements and setup
+## Folder structure
 
-- Node.js 20+
-- MySQL 8+
-- grpcurl (for testing)
+```text
+config/                  Database pools and rate-limit policies
+grpc/                    gRPC server bootstrap
+interceptors/            gRPC rate-limit interceptor
+models/                  Student and rate-limit SQL
+proto/                   Protocol Buffer contract
+services/rateLimiter/    One file per rate-limit algorithm
+services/                Student RPC handlers
+validators/              Request validation
+test/                    Unit and gRPC integration tests
+docs/                    Database replication and setup guide
+database.sql             Safe CREATE IF NOT EXISTS schema
+index.js                 Startup and graceful shutdown
+```
 
-1. Install dependencies:
+## Requirements
 
-   ```bash
-   npm install
-   ```
+- Node.js 20 or newer
+- MySQL 8.4 or compatible MySQL 8
+- Primary MySQL on `127.0.0.1:3306`
+- Replica MySQL on `127.0.0.1:3307`
 
-2. Create the database and tables:
+## Quick start
 
-   ```bash
-   mysql -u root -p < database.sql
-   ```
+```bash
+npm install
+cp .env.example .env
+```
 
-3. Configure environment:
+Set the Primary and Replica credentials in `.env`, then ensure the `rate_limiter_db` schema exists on Primary:
 
-   ```bash
-   cp .env.example .env
-   ```
+```bash
+sudo mysql < database.sql
+```
 
-   Update MySQL credentials in `.env`.
+The SQL uses `CREATE DATABASE IF NOT EXISTS` and `CREATE TABLE IF NOT EXISTS`; it does not drop, truncate, or replace existing tables. Do not run it against a different database.
 
-4. Start the gRPC server:
+Configure the MySQL replication and application accounts using [docs/mysql-primary-replica.md](docs/mysql-primary-replica.md). Once both endpoints are ready:
 
-   ```bash
-   npm run dev
-   ```
+```bash
+npm run dev
+```
 
-   The server listens on `0.0.0.0:50051` by default.
+Run automated tests:
 
-## StudentService RPCs
+```bash
+npm test
+```
 
-Proto file: `proto/student.proto`
+## RPC methods
 
-| RPC | Purpose |
-| --- | --- |
-| CreateStudent | Add a student |
-| GetStudent | Fetch one student by ID |
-| GetAllStudents | Fetch all students |
-| UpdateStudent | Update student details |
-| DeleteStudent | Delete a student |
+| RPC | Operation | Database path |
+|---|---|---|
+| `CreateStudent` | Insert student | Primary |
+| `GetStudent` | Fetch by ID | Replica; Primary fallback if enabled |
+| `GetAllStudents` | List students | Replica; Primary fallback if enabled |
+| `UpdateStudent` | Update student | Primary |
+| `DeleteStudent` | Delete student | Primary |
 
-Student fields: `id`, `name`, `email`, `course`.
+Create and update responses are read back from Primary so replication delay cannot make the RPC response stale immediately after a write. Rate-limit logs are also written to Primary.
 
-## Rate limiter
+## gRPC client metadata
 
-The interceptor is registered when the gRPC server is created. It runs before the StudentService handler.
-
-The client must send gRPC metadata:
+Every StudentService request must send:
 
 ```text
 x-client-id: client-A
 ```
 
-The counter key is composed from both client ID and the complete gRPC method path. Thus different clients and different RPC methods have independent counters.
+Missing client metadata returns `UNAUTHENTICATED`. A request over its configured policy returns `RESOURCE_EXHAUSTED` and does not reach the student handler.
 
-### Example policies
+## Rate-limit policies
 
-| Client | Method | Algorithm | Limit |
-| --- | --- | --- | --- |
-| client-A | CreateStudent | Fixed Window | 10/min |
-| client-B | CreateStudent | Sliding Window | 5/min |
-| client-A | GetStudent | Sliding Window | 30/min |
-| client-B | GetStudent | Fixed Window | 20/min |
-| client-A | GetAllStudents | Token Bucket | 20 tokens, refill 1/sec |
-| client-B | GetAllStudents | Token Bucket | 10 tokens, refill 0.5/sec |
-| client-A | DeleteStudent | Fixed Window | 3/min |
-| client-B | DeleteStudent | Fixed Window | 2/min |
+The algorithms are kept in separate modules under `services/rateLimiter/`:
 
-Edit `config/rateLimitConfig.js` to change client/method policies. Unknown client IDs use that method's default policy, while still receiving an independent counter.
+- `fixedWindow.js`
+- `slidingWindow.js`
+- `tokenBucket.js`
+- `index.js` selects an algorithm based on `config/rateLimitConfig.js`.
 
-When the limit is exceeded, the interceptor returns gRPC status `RESOURCE_EXHAUSTED`; the StudentService handler is not executed. Rate-limit decisions are logged to MySQL in `rate_limit_logs`.
+Counters are stored in process memory. They reset when Node.js restarts and are not shared across multiple Node.js processes. `x-client-id` is a demo client identifier, not authentication; use authenticated identities and TLS before exposing this service publicly.
 
-### Algorithms
+## Notes
 
-- **Fixed Window:** counts requests in a fixed time window.
-- **Sliding Window:** counts timestamps inside the rolling time window.
-- **Token Bucket:** consumes one token per request and refills tokens over time.
-
-## Test with grpcurl
-
-List service methods:
-
-```bash
-grpcurl -plaintext localhost:50051 list
-```
-
-Create a student:
-
-```bash
-grpcurl -plaintext \
-  -H 'x-client-id: client-A' \
-  -import-path ./proto -proto student.proto \
-  -d '{"name":"Aman Kumar","email":"aman@example.com","course":"BCA"}' \
-  localhost:50051 student.StudentService/CreateStudent
-```
-
-Get a student:
-
-```bash
-grpcurl -plaintext -H 'x-client-id: client-A' \
-  -import-path ./proto -proto student.proto \
-  -d '{"id":1}' localhost:50051 student.StudentService/GetStudent
-```
-
-Get all students:
-
-```bash
-grpcurl -plaintext -H 'x-client-id: client-A' \
-  -import-path ./proto -proto student.proto \
-  -d '{}' localhost:50051 student.StudentService/GetAllStudents
-```
-
-Update a student:
-
-```bash
-grpcurl -plaintext -H 'x-client-id: client-A' \
-  -import-path ./proto -proto student.proto \
-  -d '{"id":1,"name":"Aman Kumar","email":"aman@example.com","course":"MCA"}' \
-  localhost:50051 student.StudentService/UpdateStudent
-```
-
-Delete a student:
-
-```bash
-grpcurl -plaintext -H 'x-client-id: client-A' \
-  -import-path ./proto -proto student.proto \
-  -d '{"id":1}' localhost:50051 student.StudentService/DeleteStudent
-```
-
-To verify rate limiting, call `CreateStudent` repeatedly with the same client ID. Client B has a separate, lower policy. Different RPC methods also have independent counters.
-
-## Important notes
-
-- The rate-limit counters currently use in-process memory. They reset when the server restarts and are not shared across multiple server instances.
-- `x-client-id` is a learning/demo identity header, not secure authentication. For production, derive client identity from verified API keys or authenticated credentials; do not trust arbitrary client-supplied IDs.
-- The gRPC server currently uses insecure credentials for local development. Add TLS and authentication before exposing it publicly.
-- Rate-limit logs are written asynchronously so a logging database issue does not delay the request decision.
+- `DB_READ_FALLBACK_TO_PRIMARY=true` allows the API to keep serving reads from Primary when Replica is unavailable. The app logs the fallback. Restart the app after restoring Replica so its health check can mark Replica healthy again.
+- MySQL replication is configured at the database server level; this Node.js project only uses the two configured endpoints.
+- `.env` is ignored by Git. Never commit database passwords.

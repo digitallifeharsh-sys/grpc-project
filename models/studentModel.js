@@ -1,18 +1,19 @@
-import pool from '../config/database.js';
+import { executePrimary, executeRead } from '../config/database.js';
 
-export const createStudentTable = async () => {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS students (
-      id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-      name VARCHAR(120) NOT NULL,
-      email VARCHAR(190) NOT NULL UNIQUE,
-      course VARCHAR(120) NOT NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-  `);
+const studentFields = `
+  id,
+  name,
+  email,
+  course,
+  created_at,
+  updated_at
+`;
 
-  console.log('Students table ready');
+const normalizeDate = (value) => {
+  if (!value) return '';
+
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
 };
 
 const normalizeStudent = (student) => ({
@@ -20,22 +21,32 @@ const normalizeStudent = (student) => ({
   name: student.name,
   email: student.email,
   course: student.course,
-  createdAt: student.created_at?.toISOString?.() || String(student.created_at || ''),
-  updatedAt: student.updated_at?.toISOString?.() || String(student.updated_at || '')
+  createdAt: normalizeDate(student.created_at),
+  updatedAt: normalizeDate(student.updated_at)
 });
 
+const getStudentByIdFromPrimary = async (id) => {
+  const [rows] = await executePrimary(
+    `SELECT ${studentFields} FROM students WHERE id = ? LIMIT 1`,
+    [id]
+  );
+
+  return rows[0] ? normalizeStudent(rows[0]) : null;
+};
+
 export const createStudent = async ({ name, email, course }) => {
-  const [result] = await pool.execute(
+  const [result] = await executePrimary(
     'INSERT INTO students (name, email, course) VALUES (?, ?, ?)',
     [name, email, course]
   );
 
-  return getStudentById(result.insertId);
+  // Read-after-write goes to Primary so replication lag cannot hide the new row.
+  return getStudentByIdFromPrimary(result.insertId);
 };
 
 export const getStudentById = async (id) => {
-  const [rows] = await pool.execute(
-    'SELECT id, name, email, course, created_at, updated_at FROM students WHERE id = ? LIMIT 1',
+  const [rows] = await executeRead(
+    `SELECT ${studentFields} FROM students WHERE id = ? LIMIT 1`,
     [id]
   );
 
@@ -43,25 +54,25 @@ export const getStudentById = async (id) => {
 };
 
 export const getAllStudents = async () => {
-  const [rows] = await pool.execute(
-    'SELECT id, name, email, course, created_at, updated_at FROM students ORDER BY id DESC'
+  const [rows] = await executeRead(
+    `SELECT ${studentFields} FROM students ORDER BY id DESC`
   );
 
   return rows.map(normalizeStudent);
 };
 
 export const updateStudent = async ({ id, name, email, course }) => {
-  const [result] = await pool.execute(
+  await executePrimary(
     'UPDATE students SET name = ?, email = ?, course = ? WHERE id = ?',
     [name, email, course, id]
   );
 
-  if (!result.affectedRows) return null;
-  return getStudentById(id);
+  // Do not use affectedRows here: MySQL can return 0 when values are unchanged.
+  return getStudentByIdFromPrimary(id);
 };
 
 export const deleteStudent = async (id) => {
-  const [result] = await pool.execute(
+  const [result] = await executePrimary(
     'DELETE FROM students WHERE id = ?',
     [id]
   );
