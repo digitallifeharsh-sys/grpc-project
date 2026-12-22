@@ -1,7 +1,8 @@
-CREATE DATABASE IF NOT EXISTS student_management_db
-  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE IF NOT EXISTS rate_limiter_db
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
 
-USE student_management_db;
+USE rate_limiter_db;
 
 CREATE TABLE IF NOT EXISTS students (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

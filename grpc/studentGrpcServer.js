@@ -1,13 +1,10 @@
 import grpc from '@grpc/grpc-js';
 import protoLoader from '@grpc/proto-loader';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { studentServiceHandlers } from '../services/studentService.js';
 import { rateLimitInterceptor } from '../interceptors/rateLimitInterceptor.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const protoPath = path.join(__dirname, '../proto/student.proto');
+const protoPath = fileURLToPath(new URL('../proto/student.proto', import.meta.url));
 
 const packageDefinition = protoLoader.loadSync(protoPath, {
   keepCase: false,
@@ -19,7 +16,14 @@ const packageDefinition = protoLoader.loadSync(protoPath, {
 
 const studentProto = grpc.loadPackageDefinition(packageDefinition).student;
 
-export const startGrpcServer = (port = Number(process.env.GRPC_PORT || 50051)) => {
+export const startGrpcServer = () => {
+  const host = process.env.GRPC_HOST || '127.0.0.1';
+  const port = Number(process.env.GRPC_PORT || 50051);
+
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new TypeError('GRPC_PORT must be an integer between 1 and 65535.');
+  }
+
   const server = new grpc.Server({
     interceptors: [rateLimitInterceptor]
   });
@@ -28,13 +32,17 @@ export const startGrpcServer = (port = Number(process.env.GRPC_PORT || 50051)) =
 
   return new Promise((resolve, reject) => {
     server.bindAsync(
-      `${process.env.GRPC_HOST || '127.0.0.1'}:${port}`,
+      `${host}:${port}`,
       grpc.ServerCredentials.createInsecure(),
       (error, boundPort) => {
-        if (error) return reject(error);
+        if (error) {
+          server.forceShutdown();
+          reject(error);
+          return;
+        }
 
-        server.start();
-        console.log(`Student Management gRPC Server running on port ${boundPort}`);
+        // bindAsync starts the grpc-js server; server.start() is not required.
+        console.log(`Student Management gRPC server listening on ${host}:${boundPort}`);
         resolve(server);
       }
     );
